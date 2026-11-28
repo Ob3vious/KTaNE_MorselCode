@@ -82,6 +82,8 @@ public class MorselCodeScript : MonoBehaviour
     private int _moduleId = 0;
     private static int _moduleIdCounter = 1;
 
+    private bool _isAutosolving = false;
+
 
     void Start()
     {
@@ -146,6 +148,8 @@ public class MorselCodeScript : MonoBehaviour
 
         if (_inputs.Count > 1 && !_held && _inputs.Skip(1).Min() < _lastInput / 4)
         {
+            Log("The intervals inputted are: {0}.", _inputs.Skip(1).Join(", "));
+
             Log("The signal transmitted can be interpreted as: {0}.", potentials.Count == 0 ? "none" : potentials.Join("/"));
 
             _inputs.Clear();
@@ -157,8 +161,16 @@ public class MorselCodeScript : MonoBehaviour
             }
             else
             {
-                Log("The signal could not be matched to the expected signal. Module solved!");
-                GetComponent<KMBombModule>().HandleStrike();
+                if (_isAutosolving)
+                {
+                    Log("The signal could not be matched to the expected signal due to a spike in delay during the autosolver. No strike will be incurred.");
+                    _isAutosolving = false;
+                }
+                else
+                {
+                    Log("The signal could not be matched to the expected signal. Strike!");
+                    GetComponent<KMBombModule>().HandleStrike();
+                }
             }
         }
     }
@@ -290,11 +302,20 @@ public class MorselCodeScript : MonoBehaviour
 
     private void HandleInvalidSignal()
     {
-        _inputs.Clear();
-        _lastInput = -3;
-        _held = false;
-        Log("The signal transmitted was not precise enough. Strike!");
-        GetComponent<KMBombModule>().HandleStrike();
+        if (_isAutosolving)
+        {
+            Log("The signal could not be matched to the expected signal due to a spike in delay during the autosolver. No strike will be incurred.");
+            _isAutosolving = false;
+        }
+        else
+        {
+            Log("The intervals inputted are: {0}.", _inputs.Skip(1).Join(", "));
+            _inputs.Clear();
+            _lastInput = -3;
+            _held = false;
+            Log("The signal transmitted was not precise enough. Strike!");
+            GetComponent<KMBombModule>().HandleStrike();
+        }
     }
 
     //verifies inputs and returns the valid characters, or null if the input is invalid
@@ -411,21 +432,28 @@ public class MorselCodeScript : MonoBehaviour
 
     IEnumerator TwitchHandleForcedSolve()
     {
+        float inputTime = 0.1f;
         while (true)
         {
             while (_lastInput < 0 || _inputs.Count > 0)
                 yield return true;
             if (_isSolved)
                 yield break;
+            _isAutosolving = true;
             foreach (char c in Morsify(_goalChar).Replace("..", "-").Replace(" ", ""))
             {
+                if (_isAutosolving == false)
+                {
+                    inputTime *= 2;
+                    break;
+                }
                 Input.OnInteract();
-                _inputs[_inputs.Count - 1] = 0.1f;
-                float holdTime = c == '-' ? 0.2f : 0.1f;
+                _inputs[_inputs.Count - 1] = inputTime;
+                float holdTime = c == '-' ? inputTime * 2 : inputTime;
                 yield return new WaitForSeconds(holdTime);
                 Input.OnInteractEnded();
                 _inputs[_inputs.Count - 1] = holdTime;
-                yield return new WaitForSeconds(0.1f);
+                yield return new WaitForSeconds(inputTime);
             }
         }
     }
